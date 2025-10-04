@@ -67,6 +67,8 @@ static int mlx5e_init_xsk_rq(struct mlx5e_channel *c,
 	int rq_xdp_ix;
 	int err;
 
+	printk("[DEBUG] mlx5e_init_xsk_rq, xsk = %p\n", xsk);
+
 	rq->wq_type      = params->rq_wq_type;
 	rq->pdev         = c->pdev;
 	rq->netdev       = c->netdev;

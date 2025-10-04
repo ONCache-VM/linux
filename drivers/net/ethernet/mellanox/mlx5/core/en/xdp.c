@@ -1,3 +1,4 @@
+
 /*
  * Copyright (c) 2018, Mellanox Technologies. All rights reserved.
  *
@@ -37,6 +38,8 @@
 #include <linux/bitfield.h>
 #include <net/page_pool/helpers.h>
 
+#include <linux/printk.h>
+
 int mlx5e_xdp_max_mtu(struct mlx5e_params *params, struct mlx5e_xsk_param *xsk)
 {
 	int hr = mlx5e_get_linear_rq_headroom(params, xsk);
@@ -67,6 +70,7 @@ mlx5e_xmit_xdp_buff(struct mlx5e_xdpsq *sq, struct mlx5e_rq *rq,
 	struct xdp_frame *xdpf;
 	dma_addr_t dma_addr;
 	int i;
+	//printk(KERN_INFO "[DEBUG] mlx5e_debugging 0.4\n");
 
 	xdpf = xdp_convert_buff_to_frame(xdp);
 	if (unlikely(!xdpf))
@@ -294,17 +298,52 @@ static u64 mlx5e_xsk_fill_timestamp(void *_priv)
 	return  mlx5_timecounter_cyc2time(priv->cq->mdev->clock, ts);
 }
 
+struct mlx5e_xsk_tx_request {
+	u8 cs_flags;
+	struct mlx5e_xdp_tx_attr {
+		u32 num_bytes;
+		u16 headlen;
+		u16 ihs;
+		__be16 mss;
+		u16 insz;
+		u8 opcode;
+		u8 hopbyhop;
+	} attr;
+};
+
 static void mlx5e_xsk_request_checksum(u16 csum_start, u16 csum_offset, void *priv)
 {
-	struct mlx5_wqe_eth_seg *eseg = priv;
+	struct mlx5e_xsk_tx_request *tx_request = priv;
 
 	/* HW/FW is doing parsing, so offsets are largely ignored. */
-	eseg->cs_flags |= MLX5_ETH_WQE_L3_CSUM | MLX5_ETH_WQE_L4_CSUM;
+	tx_request->cs_flags |= MLX5_ETH_WQE_L3_CSUM | MLX5_ETH_WQE_L4_CSUM;
+	//printk(KERN_CRIT "[DEBUG] mlx5e_debugging 1\n");
+}
+
+static void mlx5e_xsk_request_segment_offload(u16 csum_start, u16 csum_offset, unsigned short gso_size, u16 len, u16 headlen, void *priv)
+{
+	struct mlx5e_xsk_tx_request *tx_request = priv;
+
+	tx_request->cs_flags |= MLX5_ETH_WQE_L3_CSUM | MLX5_ETH_WQE_L4_CSUM;
+	tx_request->attr = (struct mlx5e_xdp_tx_attr) {
+		.opcode    = MLX5_OPCODE_LSO,
+		.mss       = cpu_to_be16(gso_size),
+		.ihs       = headlen,
+		.hopbyhop  = 0,
+	};
+
+	//printk(KERN_CRIT "[DEBUG] mlx5e_debugging 2\n");
+	//printk(KERN_CRIT "[DEBUG] mlx5e_xsk_request_segment_offload: "
+	       //"mss=%u, ihs=%u, num_bytes=%u, headlen=%u, "
+	       //"len=%u, gso_size=%u\n",
+	       //tx_request->attr.mss, tx_request->attr.ihs, tx_request->attr.num_bytes, tx_request->attr.headlen,
+		   //len, gso_size);
 }
 
 const struct xsk_tx_metadata_ops mlx5e_xsk_tx_metadata_ops = {
 	.tmo_fill_timestamp		= mlx5e_xsk_fill_timestamp,
 	.tmo_request_checksum		= mlx5e_xsk_request_checksum,
+	.tmo_request_segment_offload		= mlx5e_xsk_request_segment_offload,
 };
 
 /* returns true if packet was consumed by xdp */
@@ -314,6 +353,7 @@ bool mlx5e_xdp_handle(struct mlx5e_rq *rq,
 	struct xdp_buff *xdp = &mxbuf->xdp;
 	u32 act;
 	int err;
+	//netdev_info(rq->netdev, "[DEBUG] mlx5e_debugging 0.3a\n");
 
 	act = bpf_prog_run_xdp(prog, xdp);
 	switch (act) {
@@ -456,6 +496,8 @@ mlx5e_xmit_xdp_frame_mpwqe(struct mlx5e_xdpsq *sq, struct mlx5e_xmit_data *xdptx
 	struct mlx5e_xmit_data *p = xdptxd;
 	struct mlx5e_xmit_data tmp;
 
+	//printk(KERN_INFO "[DEBUG] mlx5e_xmit_xdp_frame_mpwqe\n");
+
 	if (xdptxd->has_frags) {
 		struct mlx5e_xmit_data_frags *xdptxdf =
 			container_of(xdptxd, struct mlx5e_xmit_data_frags, xd);
@@ -465,6 +507,7 @@ mlx5e_xmit_xdp_frame_mpwqe(struct mlx5e_xdpsq *sq, struct mlx5e_xmit_data *xdptx
 			 * transmission. MPWQE can't send fragmented packets, so close
 			 * the current session and fall back to a regular WQE.
 			 */
+			//printk(KERN_INFO "MPWQE but multi-buffer\n");
 			if (unlikely(sq->mpwqe.wqe))
 				mlx5e_xdp_mpwqe_complete(sq);
 			return mlx5e_xmit_xdp_frame(sq, xdptxd, 0, meta);
@@ -482,22 +525,31 @@ mlx5e_xmit_xdp_frame_mpwqe(struct mlx5e_xdpsq *sq, struct mlx5e_xmit_data *xdptx
 	}
 
 	if (unlikely(p->len > sq->hw_mtu)) {
+		//printk(KERN_INFO "[DEBUG] MPWQE err\n");
 		stats->err++;
 		return false;
 	}
 
-	if (!check_result)
+	if (!check_result) {
+		//printk(KERN_INFO "[DEBUG] !check_result\n");
 		check_result = mlx5e_xmit_xdp_frame_check_mpwqe(sq);
-	if (unlikely(check_result < 0))
+	}
+	if (unlikely(check_result < 0)) {
+		//printk(KERN_INFO "[DEBUG] check_result < 0\n");
 		return false;
+	}
 
 	if (check_result == MLX5E_XDP_CHECK_START_MPWQE) {
 		/* Start the session when nothing can fail, so it's guaranteed
 		 * that if there is an active session, it has at least one dseg,
 		 * and it's safe to complete it at any time.
 		 */
+		//printk(KERN_INFO "check_result == MLX5E_XDP_CHECK_START_MPWQE\n");
+
+		struct mlx5e_xsk_tx_request xsk_tx_request;
 		mlx5e_xdp_mpwqe_session_start(sq);
-		xsk_tx_metadata_request(meta, &mlx5e_xsk_tx_metadata_ops, &session->wqe->eth);
+		xsk_tx_metadata_request(meta, &mlx5e_xsk_tx_metadata_ops, &xsk_tx_request);
+		session->wqe->eth.cs_flags |= xsk_tx_request.cs_flags;
 	}
 
 	mlx5e_xdp_mpwqe_add_dseg(sq, p, stats);
@@ -537,35 +589,60 @@ mlx5e_xmit_xdp_frame(struct mlx5e_xdpsq *sq, struct mlx5e_xmit_data *xdptxd,
 	struct mlx5_wqe_data_seg *dseg;
 	struct mlx5_wqe_eth_seg *eseg;
 	struct mlx5e_tx_wqe *wqe;
+	struct mlx5e_xsk_tx_request xsk_tx_request;
 
 	dma_addr_t dma_addr = xdptxd->dma_addr;
 	u32 dma_len = xdptxd->len;
-	u16 ds_cnt, inline_hdr_sz;
+	u16 ds_cnt, inline_hdr_sz, ds_cnt_inl = 0;
 	unsigned int frags_size;
-	u8 num_wqebbs = 1;
+	u8 num_wqebbs;
 	int num_frags = 0;
 	bool inline_ok;
 	bool linear;
 	u16 pi;
 	int i;
+	bool lso_enabled;
 
 	struct mlx5e_xdpsq_stats *stats = sq->stats;
+	printk(KERN_INFO "[DEBUG] mlx5e_xmit_xdp_frame\n");
 
 	inline_ok = sq->min_inline_mode == MLX5_INLINE_MODE_NONE ||
 		dma_len >= MLX5E_XDP_MIN_INLINE;
+	printk(KERN_INFO "[DEBUG] 611\n");
 	frags_size = xdptxd->has_frags ? xdptxdf->sinfo->xdp_frags_size : 0;
+	printk(KERN_INFO "[DEBUG] 613\n");
 
 	if (unlikely(!inline_ok || sq->hw_mtu < dma_len + frags_size)) {
 		stats->err++;
-		return false;
+		printk(KERN_INFO "[DEBUG] sq->hw_mtu < dma_len + frags_size\n");
+		if (!(meta->flags & XDP_TXMD_FLAGS_SEGMENT_OFFLOAD)) {
+			return false;
+		}
 	}
+	printk(KERN_INFO "[DEBUG] Before metadata processing\n");
 
-	inline_hdr_sz = 0;
-	if (sq->min_inline_mode != MLX5_INLINE_MODE_NONE)
-		inline_hdr_sz = MLX5E_XDP_MIN_INLINE;
+	/* xsk_tx_metadata */
+	xsk_tx_metadata_request(meta, &mlx5e_xsk_tx_metadata_ops, &xsk_tx_request);
+	lso_enabled = (xsk_tx_request.attr.ihs > 0);
+
+	/* Calculate ds_cnt_inl and ds_cnt
+	 * TODO: VLAN tag */
+	if (lso_enabled) {
+		inline_hdr_sz = xsk_tx_request.attr.ihs;
+		ds_cnt_inl = DIV_ROUND_UP(
+			inline_hdr_sz - (sizeof(((struct mlx5_wqe_eth_seg *)NULL)->inline_hdr.start)), 
+			MLX5_SEND_WQE_DS
+		);
+	} else {
+		ds_cnt_inl = 0;
+		inline_hdr_sz = 0;
+		if (sq->min_inline_mode != MLX5_INLINE_MODE_NONE)
+			inline_hdr_sz = MLX5E_XDP_MIN_INLINE;
+	}
+	printk(KERN_INFO "[DEBUG] Line 640\n");
 
 	linear = !!(dma_len - inline_hdr_sz);
-	ds_cnt = MLX5E_TX_WQE_EMPTY_DS_COUNT + linear + !!inline_hdr_sz;
+	ds_cnt = MLX5E_TX_WQE_EMPTY_DS_COUNT + linear + ds_cnt_inl;
 
 	/* check_result must be 0 if xdptxd->has_frags is true. */
 	if (!check_result) {
@@ -585,7 +662,11 @@ mlx5e_xmit_xdp_frame(struct mlx5e_xdpsq *sq, struct mlx5e_xmit_data *xdptxd,
 	}
 	if (unlikely(check_result < 0))
 		return false;
+	
+	printk(KERN_INFO "[DEBUG] ds_cnt_inl=%d, ds_cnt=%d, dma_len=%d, num_frags=%d\n", ds_cnt_inl, ds_cnt, dma_len, num_frags);
 
+	num_wqebbs = DIV_ROUND_UP(ds_cnt, MLX5_SEND_WQEBB_NUM_DS);
+	
 	pi = mlx5e_xdpsq_get_next_pi(sq, num_wqebbs);
 	wqe = mlx5_wq_cyc_get_wqe(wq, pi);
 	net_prefetchw(wqe);
@@ -594,32 +675,52 @@ mlx5e_xmit_xdp_frame(struct mlx5e_xdpsq *sq, struct mlx5e_xmit_data *xdptxd,
 	eseg = &wqe->eth;
 	dseg = wqe->data;
 
-	/* copy the inline part if required */
-	if (inline_hdr_sz) {
-		memcpy(eseg->inline_hdr.start, xdptxd->data, sizeof(eseg->inline_hdr.start));
-		memcpy(dseg, xdptxd->data + sizeof(eseg->inline_hdr.start),
-		       inline_hdr_sz - sizeof(eseg->inline_hdr.start));
+	memset(&cseg->trailer, 0, sizeof(cseg->trailer));
+	memset(eseg, 0, sizeof(*eseg) - sizeof(eseg->trailer));
+
+	eseg->cs_flags |= xsk_tx_request.cs_flags;
+	
+	//if (meta)
+		//printk(KERN_INFO "[DEBUG] metadata = %llx\n", meta->flags);
+	//else
+		//printk(KERN_INFO "[DEBUG] metadata = NULL\n");
+	
+	if (lso_enabled) {
+		eseg->mss = xsk_tx_request.attr.mss;
+
+		memcpy(eseg->inline_hdr.start, xdptxd->data, inline_hdr_sz);
 		dma_len  -= inline_hdr_sz;
 		dma_addr += inline_hdr_sz;
-		dseg++;
+		dseg += ds_cnt_inl;
+
+		cseg->opmod_idx_opcode = cpu_to_be32((sq->pc << 8) | MLX5_OPCODE_LSO);
+	} else {
+		/* Original implementation: copy the inline part if required */
+		if (inline_hdr_sz) {
+			memcpy(eseg->inline_hdr.start, xdptxd->data, sizeof(eseg->inline_hdr.start));
+			memcpy(dseg, xdptxd->data + sizeof(eseg->inline_hdr.start),
+				inline_hdr_sz - sizeof(eseg->inline_hdr.start));
+			dma_len  -= inline_hdr_sz;
+			dma_addr += inline_hdr_sz;
+			dseg++;
+		}
+		cseg->opmod_idx_opcode = cpu_to_be32((sq->pc << 8) | MLX5_OPCODE_SEND);
 	}
 
 	/* write the dma part */
 	if (linear) {
+		printk(KERN_INFO "[DEBUG] Linear\n");
+		//printk(KERN_INFO "[DEBUG] Linear: dma_len=%d *dma_addr=%llx\n", dma_len, *(long long *)dma_addr);
 		dseg->addr       = cpu_to_be64(dma_addr);
 		dseg->byte_count = cpu_to_be32(dma_len);
 		dseg->lkey       = sq->mkey_be;
 		dseg++;
 	}
 
-	cseg->opmod_idx_opcode = cpu_to_be32((sq->pc << 8) | MLX5_OPCODE_SEND);
-
-	memset(&cseg->trailer, 0, sizeof(cseg->trailer));
-	memset(eseg, 0, sizeof(*eseg) - sizeof(eseg->trailer));
-
 	eseg->inline_hdr.sz = cpu_to_be16(inline_hdr_sz);
 
 	for (i = 0; i < num_frags; i++) {
+		printk(KERN_INFO "[DEBUG] %dth 1\n", i);
 		skb_frag_t *frag = &xdptxdf->sinfo->frags[i];
 		dma_addr_t addr;
 
@@ -627,6 +728,8 @@ mlx5e_xmit_xdp_frame(struct mlx5e_xdpsq *sq, struct mlx5e_xmit_data *xdptxd,
 			page_pool_get_dma_addr(skb_frag_page(frag)) +
 			skb_frag_off(frag);
 
+		printk(KERN_INFO "[DEBUG] %dth 2\n", i);
+		//printk(KERN_INFO "[DEBUG] %dth dma_len=%d *dma_addr=%llx\n", i, dma_len, *(long long *)dma_addr);
 		dseg->addr = cpu_to_be64(addr);
 		dseg->byte_count = cpu_to_be32(skb_frag_size(frag));
 		dseg->lkey = sq->mkey_be;
@@ -641,8 +744,6 @@ mlx5e_xmit_xdp_frame(struct mlx5e_xdpsq *sq, struct mlx5e_xmit_data *xdptxd,
 	};
 
 	sq->pc += num_wqebbs;
-
-	xsk_tx_metadata_request(meta, &mlx5e_xsk_tx_metadata_ops, eseg);
 
 	sq->doorbell_cseg = cseg;
 

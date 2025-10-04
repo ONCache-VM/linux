@@ -117,6 +117,8 @@ struct xsk_tx_metadata_ops {
 	u64	(*tmo_fill_timestamp)(void *priv);
 	void	(*tmo_request_checksum)(u16 csum_start, u16 csum_offset, void *priv);
 	void	(*tmo_request_launch_time)(u64 launch_time, void *priv);
+	void    (*tmo_request_segment_offload)(u16 csum_start, u16 csum_offset, 
+		unsigned short gso_size, u16 len, u16 headlen, void *priv);
 };
 
 #ifdef CONFIG_XDP_SOCKETS
@@ -177,6 +179,12 @@ static inline void xsk_tx_metadata_request(const struct xsk_tx_metadata *meta,
 		if (meta->flags & XDP_TXMD_FLAGS_CHECKSUM)
 			ops->tmo_request_checksum(meta->request.csum_start,
 						  meta->request.csum_offset, priv);
+
+	if (ops->tmo_request_segment_offload)
+		if (meta->flags & XDP_TXMD_FLAGS_SEGMENT_OFFLOAD)
+			ops->tmo_request_segment_offload(meta->request.csum_start,
+						  meta->request.csum_offset, meta->request.gso_size,
+						  meta->request.len, meta->request.headlen, priv);
 }
 
 /**

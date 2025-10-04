@@ -217,6 +217,7 @@ xsk_buff_raw_get_ctx(const struct xsk_buff_pool *pool, u64 addr)
 		XDP_TXMD_FLAGS_TIMESTAMP | \
 		XDP_TXMD_FLAGS_CHECKSUM | \
 		XDP_TXMD_FLAGS_LAUNCH_TIME | \
+		XDP_TXMD_FLAGS_SEGMENT_OFFLOAD | \
 	0)
 
 static inline bool
@@ -230,13 +231,21 @@ __xsk_buff_get_metadata(const struct xsk_buff_pool *pool, void *data)
 {
 	struct xsk_tx_metadata *meta;
 
-	if (!pool->tx_metadata_len)
+	if (!pool->tx_metadata_len) {
+		//printk(KERN_ERR "pool->tx_metadata_len = %d\n",
+		//       (int)pool->tx_metadata_len);
 		return NULL;
+	}
 
 	meta = data - pool->tx_metadata_len;
-	if (unlikely(!xsk_buff_valid_tx_metadata(meta)))
+	if (unlikely(!xsk_buff_valid_tx_metadata(meta))) {
+		//printk(KERN_ERR "Invalid XDP TX metadata flags: 0x%llx\n",
+		//       (unsigned long long)meta->flags);
 		return NULL; /* no way to signal the error to the user */
+	}
 
+	////printk(KERN_ERR "XDP TX metadata flags: 0x%llx\n",
+	//		(unsigned long long)meta->flags);
 	return meta;
 }
 

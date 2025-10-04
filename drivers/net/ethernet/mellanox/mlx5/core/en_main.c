@@ -75,6 +75,8 @@
 #include "lib/devcom.h"
 #include "lib/sd.h"
 
+#include <linux/printk.h>
+
 static bool mlx5e_hw_gro_supported(struct mlx5_core_dev *mdev)
 {
 	if (!MLX5_CAP_GEN(mdev, shampo))
@@ -132,7 +134,9 @@ void mlx5e_update_carrier(struct mlx5e_priv *priv)
 	if (up == netif_carrier_ok(priv->netdev))
 		netif_carrier_event(priv->netdev);
 	if (up) {
-		netdev_info(priv->netdev, "Link up\n");
+		netdev_info(priv->netdev, "Link up ??\n");
+		//printk(KERN_CRIT "[DEBUG] mlx5e_debugging Link up ????\n");
+		netdev_info(priv->netdev, "[DEBUG] mlx5e_debugging Link up\n");
 		netif_carrier_on(priv->netdev);
 	} else {
 		netdev_info(priv->netdev, "Link down\n");

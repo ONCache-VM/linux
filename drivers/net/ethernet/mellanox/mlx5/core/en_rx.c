@@ -1818,6 +1818,7 @@ static void mlx5e_handle_rx_cqe(struct mlx5e_rq *rq, struct mlx5_cqe64 *cqe)
 	struct sk_buff *skb;
 	u32 cqe_bcnt;
 	u16 ci;
+	//printk("[DEBUG] mlx5e_debugging 5a\n");
 
 	ci       = mlx5_wq_cyc_ctr2ix(wq, be16_to_cpu(cqe->wqe_counter));
 	wi       = get_frag(rq, ci);
@@ -2381,15 +2382,18 @@ static void mlx5e_handle_rx_cqe_mpwrq(struct mlx5e_rq *rq, struct mlx5_cqe64 *cq
 	struct mlx5_wq_ll *wq;
 	struct sk_buff *skb;
 	u16 cqe_bcnt;
+	////printk("[DEBUG] mlx5e_debugging 5b\n");
 
 	wi->consumed_strides += cstrides;
 
 	if (unlikely(MLX5E_RX_ERR_CQE(cqe))) {
+		//printk("[DEBUG] MLX5E_RX_ERR_CQE\n");
 		mlx5e_handle_rx_err_cqe(rq, cqe);
 		goto mpwrq_cqe_out;
 	}
 
 	if (unlikely(mpwrq_is_filler_cqe(cqe))) {
+		//printk("[DEBUG] mpwrq_is_filler_cqe\n");
 		struct mlx5e_rq_stats *stats = rq->stats;
 
 		stats->mpwqe_filler_cqes++;
@@ -2399,14 +2403,17 @@ static void mlx5e_handle_rx_cqe_mpwrq(struct mlx5e_rq *rq, struct mlx5_cqe64 *cq
 
 	cqe_bcnt = mpwrq_get_cqe_byte_cnt(cqe);
 
+	////printk("[DEBUG] before INDIRECT_CALL_3\n");
 	skb = INDIRECT_CALL_3(rq->mpwqe.skb_from_cqe_mpwrq,
 			      mlx5e_skb_from_cqe_mpwrq_linear,
 			      mlx5e_skb_from_cqe_mpwrq_nonlinear,
 			      mlx5e_xsk_skb_from_cqe_mpwrq_linear,
 			      rq, wi, cqe, cqe_bcnt, head_offset,
 			      page_idx);
-	if (!skb)
+	if (!skb) {
+		////printk("[DEBUG] !skb\n");
 		goto mpwrq_cqe_out;
+	}
 
 	mlx5e_complete_rx_cqe(rq, cqe, cqe_bcnt, skb);
 
@@ -2419,6 +2426,7 @@ static void mlx5e_handle_rx_cqe_mpwrq(struct mlx5e_rq *rq, struct mlx5_cqe64 *cq
 	napi_gro_receive(rq->cq.napi, skb);
 
 mpwrq_cqe_out:
+	////printk("[DEBUG] mpwrq_cqe_out\n");
 	if (likely(wi->consumed_strides < rq->mpwqe.num_strides))
 		return;
 
@@ -2713,6 +2721,17 @@ int mlx5e_rq_set_handlers(struct mlx5e_rq *rq, struct mlx5e_params *params, bool
 			netdev_err(netdev, "RX handler of RQ is not set\n");
 			return -EINVAL;
 		}
+	}
+
+	if (rq->wqe.skb_from_cqe == mlx5e_xsk_skb_from_cqe_linear) {
+		//printk("[DEBUG] mlx5e_rq_set_handlers, rq->wqe.skb_from_cqe == mlx5e_xsk_skb_from_cqe_linear\n");
+	} else {
+		//printk("[DEBUG] mlx5e_rq_set_handlers, rq->wqe.skb_from_cqe is not set to xsk\n");
+	}
+	if (rq->mpwqe.skb_from_cqe_mpwrq == mlx5e_xsk_skb_from_cqe_mpwrq_linear) {
+		//printk("[DEBUG] mlx5e_rq_set_handlers, rq->mpwqe.skb_from_cqe_mpwrq == mlx5e_xsk_skb_from_cqe_mpwrq_linear\n");
+	} else {
+		//printk("[DEBUG] mlx5e_rq_set_handlers, rq->mpwqe.skb_from_cqe_mpwrq is not set to xsk\n");
 	}
 
 	return 0;
