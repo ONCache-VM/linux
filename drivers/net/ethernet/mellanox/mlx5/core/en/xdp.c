@@ -70,7 +70,7 @@ mlx5e_xmit_xdp_buff(struct mlx5e_xdpsq *sq, struct mlx5e_rq *rq,
 	struct xdp_frame *xdpf;
 	dma_addr_t dma_addr;
 	int i;
-	//printk(KERN_INFO "[DEBUG] mlx5e_debugging 0.4\n");
+	printk(KERN_INFO "[DEBUG] mlx5e_xmit_xdp_buff\n");
 
 	xdpf = xdp_convert_buff_to_frame(xdp);
 	if (unlikely(!xdpf))
@@ -353,7 +353,7 @@ bool mlx5e_xdp_handle(struct mlx5e_rq *rq,
 	struct xdp_buff *xdp = &mxbuf->xdp;
 	u32 act;
 	int err;
-	//netdev_info(rq->netdev, "[DEBUG] mlx5e_debugging 0.3a\n");
+	netdev_info(rq->netdev, "[DEBUG] mlx5e_xdp_handle\n");
 
 	act = bpf_prog_run_xdp(prog, xdp);
 	switch (act) {
@@ -634,10 +634,10 @@ mlx5e_xmit_xdp_frame(struct mlx5e_xdpsq *sq, struct mlx5e_xmit_data *xdptxd,
 			MLX5_SEND_WQE_DS
 		);
 	} else {
-		ds_cnt_inl = 0;
 		inline_hdr_sz = 0;
 		if (sq->min_inline_mode != MLX5_INLINE_MODE_NONE)
 			inline_hdr_sz = MLX5E_XDP_MIN_INLINE;
+		ds_cnt_inl = !!inline_hdr_sz;
 	}
 	printk(KERN_INFO "[DEBUG] Line 640\n");
 
@@ -649,6 +649,7 @@ mlx5e_xmit_xdp_frame(struct mlx5e_xdpsq *sq, struct mlx5e_xmit_data *xdptxd,
 		int stop_room = 1;
 
 		if (xdptxd->has_frags) {
+			printk(KERN_INFO "[DEBUG] has_frags\n");
 			ds_cnt += xdptxdf->sinfo->nr_frags;
 			num_frags = xdptxdf->sinfo->nr_frags;
 			num_wqebbs = DIV_ROUND_UP(ds_cnt, MLX5_SEND_WQEBB_NUM_DS);
@@ -666,6 +667,9 @@ mlx5e_xmit_xdp_frame(struct mlx5e_xdpsq *sq, struct mlx5e_xmit_data *xdptxd,
 	printk(KERN_INFO "[DEBUG] ds_cnt_inl=%d, ds_cnt=%d, dma_len=%d, num_frags=%d\n", ds_cnt_inl, ds_cnt, dma_len, num_frags);
 
 	num_wqebbs = DIV_ROUND_UP(ds_cnt, MLX5_SEND_WQEBB_NUM_DS);
+	//num_wqebbs = 1;
+
+	printk(KERN_INFO "[DEBUG] num_wqebbs=%d\n", num_wqebbs);
 	
 	pi = mlx5e_xdpsq_get_next_pi(sq, num_wqebbs);
 	wqe = mlx5_wq_cyc_get_wqe(wq, pi);
@@ -693,7 +697,7 @@ mlx5e_xmit_xdp_frame(struct mlx5e_xdpsq *sq, struct mlx5e_xmit_data *xdptxd,
 		dma_addr += inline_hdr_sz;
 		dseg += ds_cnt_inl;
 
-		cseg->opmod_idx_opcode = cpu_to_be32((sq->pc << 8) | MLX5_OPCODE_LSO);
+		cseg->opmod_idx_opcode = cpu_to_be32((sq->pc << 8) | xsk_tx_request.attr.opcode);
 	} else {
 		/* Original implementation: copy the inline part if required */
 		if (inline_hdr_sz) {
@@ -709,8 +713,8 @@ mlx5e_xmit_xdp_frame(struct mlx5e_xdpsq *sq, struct mlx5e_xmit_data *xdptxd,
 
 	/* write the dma part */
 	if (linear) {
-		printk(KERN_INFO "[DEBUG] Linear\n");
-		//printk(KERN_INFO "[DEBUG] Linear: dma_len=%d *dma_addr=%llx\n", dma_len, *(long long *)dma_addr);
+		//printk(KERN_INFO "[DEBUG] Linear\n");
+	    printk(KERN_INFO "[DEBUG] Linear: dma_len=%d dma_addr=%p\n", dma_len, (void *)dma_addr);
 		dseg->addr       = cpu_to_be64(dma_addr);
 		dseg->byte_count = cpu_to_be32(dma_len);
 		dseg->lkey       = sq->mkey_be;
@@ -728,8 +732,8 @@ mlx5e_xmit_xdp_frame(struct mlx5e_xdpsq *sq, struct mlx5e_xmit_data *xdptxd,
 			page_pool_get_dma_addr(skb_frag_page(frag)) +
 			skb_frag_off(frag);
 
-		printk(KERN_INFO "[DEBUG] %dth 2\n", i);
-		//printk(KERN_INFO "[DEBUG] %dth dma_len=%d *dma_addr=%llx\n", i, dma_len, *(long long *)dma_addr);
+		//printk(KERN_INFO "[DEBUG] %dth 2\n", i);
+		printk(KERN_INFO "[DEBUG] %dth dma_len=%d *dma_addr=%p\n", i, skb_frag_size(frag), (void *)addr);
 		dseg->addr = cpu_to_be64(addr);
 		dseg->byte_count = cpu_to_be32(skb_frag_size(frag));
 		dseg->lkey = sq->mkey_be;
@@ -746,6 +750,7 @@ mlx5e_xmit_xdp_frame(struct mlx5e_xdpsq *sq, struct mlx5e_xmit_data *xdptxd,
 	sq->pc += num_wqebbs;
 
 	sq->doorbell_cseg = cseg;
+	printk(KERN_INFO "[DEBUG] doorbell set\n");
 
 	stats->xmit++;
 	return true;

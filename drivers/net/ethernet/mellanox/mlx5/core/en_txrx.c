@@ -94,6 +94,7 @@ static bool mlx5e_napi_xsk_post(struct mlx5e_xdpsq *xsksq, struct mlx5e_rq *xskr
 	 * need_wakeup. Do it before queuing packets for TX to avoid race
 	 * condition with userspace.
 	 */
+	//printk(KERN_INFO "[DEBUG] mlx5e_napi_xsk_post\n");
 	if (need_wakeup && xsksq->pc == xsksq->cc)
 		xsk_set_tx_need_wakeup(xsksq->xsk_pool);
 	busy_xsk |= mlx5e_xsk_tx(xsksq, MLX5E_TX_XSK_POLL_BUDGET);

@@ -82,6 +82,7 @@ bool mlx5e_xsk_tx(struct mlx5e_xdpsq *sq, unsigned int budget)
 
 		if (unlikely(check_result < 0)) {
 			work_done = false;
+			//printk("[DEBUG] mlx5e_xsk_tx, break with work_done=false\n");
 			break;
 		}
 
@@ -91,6 +92,7 @@ bool mlx5e_xsk_tx(struct mlx5e_xdpsq *sq, unsigned int budget)
 			 * application calls sendto() if there are consumed, but
 			 * not completed frames.
 			 */
+			//printk("[DEBUG] mlx5e_xsk_tx, break with !xsk_tx_peek_desc(pool, &desc)\n");
 			break;
 		}
 
@@ -101,7 +103,7 @@ bool mlx5e_xsk_tx(struct mlx5e_xdpsq *sq, unsigned int budget)
 
 		xsk_buff_raw_dma_sync_for_device(pool, xdptxd.dma_addr, xdptxd.len);
 
-		//printk("[DEBUG] mlx5e_xsk_tx\n");
+		//printk("[DEBUG] mlx5e_xsk_tx, budget = %d\n", budget);
 		ret = INDIRECT_CALL_2(sq->xmit_xdp_frame, mlx5e_xmit_xdp_frame_mpwqe,
 				      mlx5e_xmit_xdp_frame, sq, &xdptxd,
 				      check_result, meta);
